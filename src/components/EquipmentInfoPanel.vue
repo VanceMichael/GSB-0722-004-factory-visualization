@@ -121,7 +121,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Equipment, EquipmentStatus, EquipmentType } from '@/types'
+import type { Equipment, EquipmentStatus, EquipmentType, SensorKey } from '@/types'
+import { getAllSensorStates } from '@/utils/alarmRules'
 
 const props = defineProps<{
   equipment: Equipment | null
@@ -131,12 +132,24 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-const sensorData = computed(() => props.equipment?.sensorData || {
+const sensorData = computed(() => props.equipment?.sensorData ?? {
   temperature: 0,
   pressure: 0,
   flowRate: 0,
   level: 0,
   vibration: 0
+})
+
+const sensorStates = computed(() =>
+  props.equipment ? getAllSensorStates(props.equipment.sensorData) : []
+)
+
+const sensorStateMap = computed(() => {
+  const map = {} as Record<SensorKey, (typeof sensorStates.value)[number] | undefined>
+  for (const state of sensorStates.value) {
+    map[state.key] = state
+  }
+  return map
 })
 
 const statusText = computed(() => {
@@ -160,39 +173,18 @@ const typeText = computed(() => {
   return props.equipment ? typeMap[props.equipment.type] : ''
 })
 
-const getSensorPercentage = (key: keyof typeof sensorData.value): number => {
-  const ranges: Record<string, { min: number; max: number }> = {
-    temperature: { min: 20, max: 120 },
-    pressure: { min: 0, max: 2.5 },
-    flowRate: { min: 0, max: 100 },
-    level: { min: 0, max: 100 },
-    vibration: { min: 0, max: 15 }
-  }
-  
-  const range = ranges[key]
-  const value = sensorData.value[key]
-  return Math.min(100, Math.max(0, ((value - range.min) / (range.max - range.min)) * 100))
-}
+const getSensorState = (key: SensorKey) => sensorStateMap.value[key]
 
-const getSensorColor = (key: string): string => {
-  const percentages = getSensorPercentage(key)
-  
-  if (percentages > 80) {
-    return '#ff4444'
-  } else if (percentages > 60) {
-    return '#ffa500'
-  }
-  return '#00ff88'
-}
+const getSensorPercentage = (key: SensorKey): number =>
+  getSensorState(key)?.percentage ?? 0
 
-const getSensorClass = (key: string): string => {
-  const percentages = getSensorPercentage(key)
-  
-  if (percentages > 80) {
-    return 'warning'
-  } else if (percentages > 60) {
-    return 'caution'
-  }
+const getSensorColor = (key: SensorKey): string =>
+  getSensorState(key)?.color ?? '#00ff88'
+
+const getSensorClass = (key: SensorKey): string => {
+  const severity = getSensorState(key)?.severity
+  if (severity === 'warning') return 'warning'
+  if (severity === 'caution') return 'caution'
   return ''
 }
 </script>

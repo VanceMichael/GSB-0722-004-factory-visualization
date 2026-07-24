@@ -89,7 +89,7 @@ const initGUI = (): void => {
   }
   
   guiInstance.value = new dat.GUI({ 
-    title: '场景设置',
+    name: '场景设置',
     width: 280
   })
   

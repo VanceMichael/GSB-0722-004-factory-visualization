@@ -18,6 +18,32 @@ export interface SensorData {
   vibration: number
 }
 
+export type SensorKey = keyof SensorData
+
+export type SensorSeverity = 'normal' | 'caution' | 'warning'
+
+export interface SensorRange {
+  min: number
+  max: number
+  unit: string
+}
+
+export interface SensorState {
+  key: SensorKey
+  label: string
+  value: number
+  unit: string
+  percentage: number
+  severity: SensorSeverity
+  color: string
+}
+
+export interface AlarmEvaluation {
+  isAlarming: boolean
+  reasons: string[]
+  sensorStates: SensorState[]
+}
+
 export interface Equipment {
   id: string
   name: string

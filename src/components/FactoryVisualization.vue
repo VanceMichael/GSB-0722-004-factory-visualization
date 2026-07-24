@@ -33,6 +33,7 @@
 import { onMounted, onUnmounted, ref, watch, shallowRef } from 'vue'
 import * as THREE from 'three'
 import * as dat from 'dat.gui'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { useThreeScene } from '@/composables/useThreeScene'
 import ControlPanel from './ControlPanel.vue'
 import EquipmentInfoPanel from './EquipmentInfoPanel.vue'
@@ -50,6 +51,8 @@ const {
   sceneConfig,
   switchCameraView,
   toggleAnimation,
+  setAnimationPlaying,
+  selectEquipment,
   handleMouseClick,
   scene,
   camera,
@@ -76,44 +79,44 @@ const handleToggleAnimation = (): void => {
 }
 
 const handleSelectEquipment = (equipment: Equipment): void => {
-  selectedEquipment.value = equipment
+  selectEquipment(equipment)
 }
 
 const handleClosePanel = (): void => {
-  selectedEquipment.value = null
+  selectEquipment(null)
 }
 
 const initGUI = (): void => {
   if (guiInstance.value) {
     guiInstance.value.destroy()
   }
-  
-  guiInstance.value = new dat.GUI({ 
-    title: '场景设置',
+
+  guiInstance.value = new dat.GUI({
+    name: '场景设置',
     width: 280
   })
-  
+
   guiInstance.value.domElement.style.position = 'fixed'
   guiInstance.value.domElement.style.top = '20px'
   guiInstance.value.domElement.style.right = '400px'
   guiInstance.value.domElement.style.zIndex = '999'
-  
+
   const viewFolder = guiInstance.value.addFolder('视角设置')
   viewFolder.add(
-    { view: currentView.value }, 
-    'view', 
+    { view: currentView.value },
+    'view',
     ['overview', 'top', 'side', 'front']
   ).name('当前视角').onChange((value: string) => {
     switchCameraView(value)
   })
-  
+
   watch(currentView, (newValue) => {
     const viewControl = viewFolder.__controllers.find(c => c.property === 'view')
     if (viewControl) {
       viewControl.setValue(newValue)
     }
   })
-  
+
   const displayFolder = guiInstance.value.addFolder('显示设置')
   displayFolder.addColor(sceneConfig, 'backgroundColor')
     .name('背景颜色')
@@ -123,19 +126,19 @@ const initGUI = (): void => {
         updateSceneConfig({ backgroundColor: colorValue })
       }
     })
-  
+
   displayFolder.add(sceneConfig, 'ambientLightIntensity', 0, 1, 0.1)
     .name('环境光强度')
     .onChange((value: number) => {
       updateAmbientLight(value)
     })
-  
+
   displayFolder.add(sceneConfig, 'directionalLightIntensity', 0, 2, 0.1)
     .name('主光源强度')
     .onChange((value: number) => {
       updateDirectionalLight(value)
     })
-  
+
   displayFolder.add(sceneConfig, 'showGrid')
     .name('显示网格')
     .onChange((value: boolean) => {
@@ -148,7 +151,7 @@ const initGUI = (): void => {
         }
       }
     })
-  
+
   displayFolder.add(sceneConfig, 'showAxes')
     .name('显示坐标轴')
     .onChange((value: boolean) => {
@@ -164,25 +167,23 @@ const initGUI = (): void => {
         }
       }
     })
-  
+
   const animationFolder = guiInstance.value.addFolder('动画控制')
   const animationProxy = { playing: isAnimating.value }
   let isUpdatingFromInternal = false
-  
+
   const updateAnimationFromGUI = (value: boolean): void => {
     if (isUpdatingFromInternal) {
       return
     }
-    if (isAnimating.value !== value) {
-      isAnimating.value = value
-    }
+    setAnimationPlaying(value)
   }
-  
+
   animationFolder.add(
-    animationProxy, 
+    animationProxy,
     'playing'
   ).name('播放动画').onChange(updateAnimationFromGUI)
-  
+
   watch(isAnimating, (newValue) => {
     const playControl = animationFolder.__controllers.find(c => c.property === 'playing')
     if (playControl && animationProxy.playing !== newValue) {
@@ -192,33 +193,25 @@ const initGUI = (): void => {
       isUpdatingFromInternal = false
     }
   })
-  
+
   const cameraFolder = guiInstance.value.addFolder('相机控制')
   cameraFolder.add(
-    { freeMode: true }, 
+    { freeMode: true },
     'freeMode'
   ).name('自由漫游模式')
   .onChange((value: boolean) => {
     if (controls.value) {
-      controls.value.enabled = value
+      (controls.value as unknown as OrbitControls).enabled = value
     }
   })
-  
+
   if (camera.value) {
     const camPos = {
       x: camera.value.position.x,
       y: camera.value.position.y,
       z: camera.value.position.z
     }
-    
-    const updateCamera = (): void => {
-      if (camera.value) {
-        camPos.x = camera.value.position.x
-        camPos.y = camera.value.position.y
-        camPos.z = camera.value.position.z
-      }
-    }
-    
+
     cameraFolder.add(camPos, 'x', -50, 50, 1)
       .name('相机 X')
       .listen()
@@ -227,7 +220,7 @@ const initGUI = (): void => {
           camera.value.position.x = value
         }
       })
-    
+
     cameraFolder.add(camPos, 'y', 0, 80, 1)
       .name('相机 Y')
       .listen()
@@ -236,7 +229,7 @@ const initGUI = (): void => {
           camera.value.position.y = value
         }
       })
-    
+
     cameraFolder.add(camPos, 'z', -50, 50, 1)
       .name('相机 Z')
       .listen()
@@ -246,7 +239,7 @@ const initGUI = (): void => {
         }
       })
   }
-  
+
   viewFolder.open()
   displayFolder.open()
   animationFolder.open()
@@ -257,7 +250,7 @@ onMounted(() => {
     if (containerRef.value) {
       clearInterval(checkContainerReady)
       initScene(containerRef.value)
-      
+
       setTimeout(() => {
         if (scene.value && camera.value) {
           initGUI()

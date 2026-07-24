@@ -1,7 +1,7 @@
-import { Equipment, SensorData } from '@/types'
+import type { Equipment, EquipmentStatus, SensorData } from '@/types'
 import * as THREE from 'three'
 
-const generateSensorData = (status: 'running' | 'stopped' | 'fault'): SensorData => {
+export const generateSensorData = (status: EquipmentStatus): SensorData => {
   if (status === 'stopped') {
     return {
       temperature: 25,
@@ -11,11 +11,11 @@ const generateSensorData = (status: 'running' | 'stopped' | 'fault'): SensorData
       vibration: 0
     }
   }
-  
+
   const baseTemp = status === 'fault' ? 95 : 65
   const basePressure = status === 'fault' ? 1.8 : 1.2
   const baseVibration = status === 'fault' ? 12 : 3
-  
+
   return {
     temperature: baseTemp + Math.random() * 10,
     pressure: basePressure + Math.random() * 0.2,
@@ -90,7 +90,7 @@ export const factoryEquipment: Equipment[] = [
     sensorData: generateSensorData('fault'),
     description: '废液处理储罐，检测到异常振动',
     lastMaintenance: '2026-02-10',
-    isAlarming: true
+    isAlarming: false
   },
   {
     id: 'chimney-1',
@@ -181,14 +181,6 @@ export const factoryEquipment: Equipment[] = [
     sensorData: generateSensorData('fault'),
     description: '冷却循环泵，温度异常过高',
     lastMaintenance: '2026-02-01',
-    isAlarming: true
+    isAlarming: false
   }
 ]
-
-export const updateEquipmentSensorData = (equipment: Equipment): Equipment => {
-  const newSensorData = generateSensorData(equipment.status)
-  return {
-    ...equipment,
-    sensorData: newSensorData
-  }
-}

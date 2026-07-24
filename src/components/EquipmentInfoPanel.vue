@@ -121,17 +121,23 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Equipment, EquipmentStatus, EquipmentType } from '@/types'
+import type { Equipment, EquipmentStatus, EquipmentType, SensorData } from '@/types'
+import {
+  getSensorPercentage as evalSensorPercentage,
+  getSensorColor as evalSensorColor,
+  getSensorClass as evalSensorClass,
+  type SensorMetricKey
+} from '@/domain/alarmRules'
 
 const props = defineProps<{
   equipment: Equipment | null
 }>()
 
-const emit = defineEmits<{
+defineEmits<{
   (e: 'close'): void
 }>()
 
-const sensorData = computed(() => props.equipment?.sensorData || {
+const sensorData = computed<SensorData>(() => props.equipment?.sensorData || {
   temperature: 0,
   pressure: 0,
   flowRate: 0,
@@ -160,41 +166,14 @@ const typeText = computed(() => {
   return props.equipment ? typeMap[props.equipment.type] : ''
 })
 
-const getSensorPercentage = (key: keyof typeof sensorData.value): number => {
-  const ranges: Record<string, { min: number; max: number }> = {
-    temperature: { min: 20, max: 120 },
-    pressure: { min: 0, max: 2.5 },
-    flowRate: { min: 0, max: 100 },
-    level: { min: 0, max: 100 },
-    vibration: { min: 0, max: 15 }
-  }
-  
-  const range = ranges[key]
-  const value = sensorData.value[key]
-  return Math.min(100, Math.max(0, ((value - range.min) / (range.max - range.min)) * 100))
-}
+const getSensorPercentage = (key: SensorMetricKey): number =>
+  evalSensorPercentage(key, sensorData.value[key])
 
-const getSensorColor = (key: string): string => {
-  const percentages = getSensorPercentage(key)
-  
-  if (percentages > 80) {
-    return '#ff4444'
-  } else if (percentages > 60) {
-    return '#ffa500'
-  }
-  return '#00ff88'
-}
+const getSensorColor = (key: SensorMetricKey): string =>
+  evalSensorColor(key, sensorData.value[key])
 
-const getSensorClass = (key: string): string => {
-  const percentages = getSensorPercentage(key)
-  
-  if (percentages > 80) {
-    return 'warning'
-  } else if (percentages > 60) {
-    return 'caution'
-  }
-  return ''
-}
+const getSensorClass = (key: SensorMetricKey): string =>
+  evalSensorClass(key, sensorData.value[key])
 </script>
 
 <style scoped>

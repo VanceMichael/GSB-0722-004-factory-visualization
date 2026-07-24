@@ -1,7 +1,8 @@
-import { ref, shallowRef, computed, onMounted, onUnmounted, type Ref, type ComputedRef } from 'vue'
+import { ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
+import type { Ref, ComputedRef } from 'vue'
 import * as THREE from 'three'
 import type { Equipment, SceneConfig, CameraView, ResourceDisposable } from '@/types'
-import { DEFAULT_SCENE_CONFIG, DEFAULT_CAMERA_VIEWS } from '@/types'
+import { DEFAULT_SCENE_CONFIG, DEFAULT_CAMERA_VIEWS, STATUS_COLORS } from '@/types'
 import { useThreeCore, type ThreeCoreResult } from './useThreeCore'
 import { useLights, type LightsResult } from './useLights'
 import { useEquipmentState, type EquipmentStateResult } from './useEquipmentState'
@@ -12,7 +13,7 @@ export interface ThreeSceneResult extends ResourceDisposable {
   scene: Ref<THREE.Scene | null>
   camera: Ref<THREE.PerspectiveCamera | null>
   renderer: Ref<THREE.WebGLRenderer | null>
-  controls: ReturnType<typeof useThreeCore>['controls']
+  controls: ThreeCoreResult['controls']
   equipmentList: Ref<Equipment[]>
   selectedEquipment: Ref<Equipment | null>
   currentView: Ref<string>
@@ -37,64 +38,96 @@ export function useThreeScene(): ThreeSceneResult {
   const threeCore = useThreeCore(DEFAULT_SCENE_CONFIG)
   const lights = useLights()
   const equipmentState = useEquipmentState()
-  
+
   const renderCallback = (): void => {
     if (threeCore.controls.value) {
       threeCore.controls.value.update()
     }
     if (threeCore.renderer.value && threeCore.scene.value && threeCore.camera.value) {
-      threeCore.renderer.value.render(
-        threeCore.scene.value, 
-        threeCore.camera.value
-      )
+      threeCore.renderer.value.render(threeCore.scene.value, threeCore.camera.value)
     }
   }
 
-  const animationLoop = useAnimationLoop(
+  const animationLoop: AnimationLoopResult = useAnimationLoop(
     renderCallback,
     equipmentState.equipmentList,
-    equipmentState.updateEquipmentSensorData
+    equipmentState.updateAllSensorData
   )
 
-  const equipmentFactory = createEquipmentFactory()
+  const equipmentFactory: EquipmentFactoryResult = createEquipmentFactory()
 
   const raycaster = new THREE.Raycaster()
   const mouse = new THREE.Vector2()
 
+  const applySelectionHighlight = (equipment: Equipment | null): void => {
+    if (!equipment?.mesh) return
+    equipment.mesh.traverse((child: THREE.Object3D) => {
+      if (child instanceof THREE.Mesh) {
+        const mat = child.material as THREE.MeshStandardMaterial
+        if (child.userData.originalEmissive === undefined) {
+          child.userData.originalEmissive = mat.emissive.getHex()
+          child.userData.originalEmissiveIntensity = mat.emissiveIntensity
+        }
+        mat.emissive.setHex(0x4488ff)
+        mat.emissiveIntensity = 0.3
+      }
+    })
+  }
+
+  const removeSelectionHighlight = (equipment: Equipment | null): void => {
+    if (!equipment?.mesh) return
+    equipment.mesh.traverse((child: THREE.Object3D) => {
+      if (child instanceof THREE.Mesh) {
+        const mat = child.material as THREE.MeshStandardMaterial
+        if (child.userData.originalEmissive !== undefined) {
+          mat.emissive.setHex(child.userData.originalEmissive)
+          mat.emissiveIntensity = child.userData.originalEmissiveIntensity
+        }
+      }
+    })
+  }
+
+  let previousSelected: Equipment | null = null
+  watch(equipmentState.selectedEquipment, (newSelection: Equipment | null) => {
+    removeSelectionHighlight(previousSelected)
+    previousSelected = newSelection
+    applySelectionHighlight(newSelection)
+  })
+
   const addEquipmentToScene = (): void => {
     if (!threeCore.scene.value) return
-    
-    equipmentState.equipmentList.value.forEach(equipment => {
-      const mesh = equipmentFactory.createEquipment(equipment)
-      threeCore.scene.value!.add(mesh)
+
+    for (const equipment of equipmentState.equipmentList.value) {
+      const mesh = equipmentFactory.createEquipment(equipment, STATUS_COLORS)
+      threeCore.scene.value.add(mesh)
       equipment.mesh = mesh
-    })
+    }
   }
 
   const initScene = (container: HTMLElement): void => {
     containerRef.value = container
-    
+
     threeCore.initScene(container)
-    
+
     if (threeCore.scene.value) {
       lights.createLights(threeCore.scene.value, {
         ambientLightIntensity: threeCore.sceneConfig.ambientLightIntensity,
-        directionalLightIntensity: threeCore.sceneConfig.directionalLightIntensity
+        directionalLightIntensity: threeCore.sceneConfig.directionalLightIntensity,
       })
-      
+
       threeCore.scene.value.add(threeCore.createGround())
-      
+
       if (threeCore.sceneConfig.showGrid) {
         threeCore.scene.value.add(threeCore.createGrid())
       }
-      
+
       if (threeCore.sceneConfig.showAxes) {
         threeCore.scene.value.add(threeCore.createAxes())
       }
-      
+
       addEquipmentToScene()
     }
-    
+
     animationLoop.startAnimation()
   }
 
@@ -104,25 +137,25 @@ export function useThreeScene(): ThreeSceneResult {
 
   const handleMouseClick = (event: MouseEvent): void => {
     if (!containerRef.value || !threeCore.camera.value || !threeCore.scene.value || !threeCore.renderer.value) return
-    
+
     const rect = threeCore.renderer.value.domElement.getBoundingClientRect()
     mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
     mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
-    
+
     raycaster.setFromCamera(mouse, threeCore.camera.value)
-    
+
     const meshes: THREE.Object3D[] = []
-    equipmentState.equipmentList.value.forEach(eq => {
+    for (const eq of equipmentState.equipmentList.value) {
       if (eq.mesh) {
         meshes.push(eq.mesh)
       }
-    })
-    
+    }
+
     const intersects = raycaster.intersectObjects(meshes, true)
-    
+
     if (intersects.length > 0) {
       const foundEquipment = equipmentState.getEquipmentByMesh(intersects[0].object)
-      equipmentState.selectEquipment(foundEquipment || null)
+      equipmentState.selectEquipment(foundEquipment)
     } else {
       equipmentState.selectEquipment(null)
     }
@@ -131,7 +164,7 @@ export function useThreeScene(): ThreeSceneResult {
   const switchCameraView = (viewName: string): void => {
     const view = DEFAULT_CAMERA_VIEWS.find(v => v.name === viewName)
     if (!view) return
-    
+
     currentView.value = viewName
     threeCore.switchCameraView(view)
   }
@@ -189,6 +222,6 @@ export function useThreeScene(): ThreeSceneResult {
     updateAmbientLight,
     updateDirectionalLight,
     updateSceneConfig,
-    dispose
+    dispose,
   }
 }
